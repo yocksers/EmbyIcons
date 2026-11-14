@@ -143,7 +143,7 @@ namespace EmbyIcons.Services
                         break;
 
                     case "VIDEOFORMAT":
-                        var format = MediaStreamHelper.GetVideoFormatIconName(item, streams);
+                        var format = MediaStreamHelper.GetVideoFormatIconName(streams);
                         matches = format != null && format.Equals(iconName, StringComparison.OrdinalIgnoreCase);
                         break;
 

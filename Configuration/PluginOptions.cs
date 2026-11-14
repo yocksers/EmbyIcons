@@ -86,7 +86,7 @@ namespace EmbyIcons.Configuration
         public int EpisodeCacheSlidingExpirationHours { get; set; } = 6;
         public int CachePruningIntervalHours { get; set; } = 6;
         public int CacheMaintenanceIntervalHours { get; set; } = 1;
-        public double GlobalConcurrencyMultiplier { get; set; } = 0.75; // Multiplied by processor count
+        public double GlobalConcurrencyMultiplier { get; set; } = 0.75;
         public bool ForceDisableSkiaSharp { get; set; } = false;
         public string MDBListApiKey { get; set; } = string.Empty;
         public bool EnableMdbListDiskCache { get; set; } = true;

@@ -379,40 +379,66 @@ namespace EmbyIcons.Caching
                 return null;
             }
 
-            foreach (var ext in SupportedCustomIconExtensions)
+            foreach (var fullPath in GetCustomIconCandidates(iconsFolder, baseFileName))
             {
-                var fullPath = Path.Combine(iconsFolder, baseFileName + ext);
-                if (File.Exists(fullPath))
+                try
                 {
-                    try
+                    byte[] bytes;
+                    using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
                     {
-                        byte[] bytes;
-                        using (var fs = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read, 4096, useAsync: true))
-                        {
-                            if (fs.Length == 0) return null;
-                            using var ms = new MemoryStream((int)fs.Length);
-                            await fs.CopyToAsync(ms, 81920, cancellationToken);
-                            bytes = ms.ToArray();
-                        }
-
-                        var bitmap = SKBitmap.Decode(bytes);
-                        if (bitmap == null)
-                        {
-                            _logger.Debug($"[EmbyIcons] Failed to decode icon file: {fullPath}");
-                            return null;
-                        }
-
-                        return CacheBitmapAndCreateImage(cache, baseFileName, ShrinkCustomIcon(bitmap));
+                        if (fs.Length == 0) return null;
+                        using var ms = new MemoryStream((int)fs.Length);
+                        await fs.CopyToAsync(ms, 81920, cancellationToken);
+                        bytes = ms.ToArray();
                     }
-                    catch (Exception ex)
+
+                    var bitmap = SKBitmap.Decode(bytes);
+                    if (bitmap == null)
                     {
-                        _logger.Debug($"[EmbyIcons] Error loading icon file '{fullPath}': {ex.Message}");
+                        _logger.Debug($"[EmbyIcons] Failed to decode icon file: {fullPath}");
+                        return null;
                     }
+
+                    return CacheBitmapAndCreateImage(cache, baseFileName, ShrinkCustomIcon(bitmap));
+                }
+                catch (Exception ex)
+                {
+                    _logger.Debug($"[EmbyIcons] Error loading icon file '{fullPath}': {ex.Message}");
                 }
             }
 
             _missingCustomIcons[missingKey] = DateTime.UtcNow;
             return null;
+        }
+
+        private IEnumerable<string> GetCustomIconCandidates(string iconsFolder, string baseFileName)
+        {
+            foreach (var ext in SupportedCustomIconExtensions)
+            {
+                var fullPath = Path.Combine(iconsFolder, baseFileName + ext);
+                if (File.Exists(fullPath)) yield return fullPath;
+            }
+
+            string[] files;
+            try
+            {
+                files = Directory.GetFiles(iconsFolder);
+            }
+            catch (Exception ex)
+            {
+                _logger.Debug($"[EmbyIcons] Could not list '{iconsFolder}' while looking for '{baseFileName}': {ex.Message}");
+                yield break;
+            }
+
+            foreach (var file in files)
+            {
+                var name = Path.GetFileName(file);
+                var ext = Path.GetExtension(name);
+                if (string.IsNullOrEmpty(ext) || !SupportedCustomIconExtensions.Contains(ext)) continue;
+                if (!string.Equals(Path.GetFileNameWithoutExtension(name), baseFileName, StringComparison.OrdinalIgnoreCase)) continue;
+                if (SupportedCustomIconExtensions.Any(e => string.Equals(name, baseFileName + e, StringComparison.Ordinal))) continue;
+                yield return file;
+            }
         }
 
         private async Task<SKImage?> LoadEmbeddedIconAsync(string cacheKey, CancellationToken cancellationToken, MemoryCache cache)

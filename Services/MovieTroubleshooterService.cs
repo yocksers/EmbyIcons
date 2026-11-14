@@ -374,7 +374,7 @@ namespace EmbyIcons.Services
 
                 case CheckNames.VideoFormat:
                 {
-                    var fmt = MediaStreamHelper.GetVideoFormatIconName(movie, streams);
+                    var fmt = MediaStreamHelper.GetVideoFormatIconName(streams);
                     return fmt != null ? new List<string> { fmt } : new List<string>();
                 }
 

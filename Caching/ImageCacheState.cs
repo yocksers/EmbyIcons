@@ -16,16 +16,13 @@ using System.Threading;
 
 namespace EmbyIcons.Caching
 {
-    // Per-dependency revisions for images whose look depends on other items (series, seasons,
-    // collections, albums, artists and multi-version movies). A library event bumps only the
-    // parents it affects. Revisions are saved, so a clean restart keeps every image key and
-    // nothing has to scan the library. GetDataVersion performs no I/O.
     internal sealed class ImageCacheState : IDisposable
     {
         private const int FormatVersion = 2;
         private const int MaxRevisions = 1000000;
         private const int MaxEpisodeParents = 500000;
         private const int MaxCollections = 100000;
+        private const string SummaryRules = "a2.";
         private static readonly TimeSpan SaveDelay = TimeSpan.FromSeconds(30);
 
         private readonly object _gate = new object();
@@ -34,8 +31,8 @@ namespace EmbyIcons.Caching
         private readonly ConcurrentDictionary<long, CollectionProfile> _collectionProfiles = new ConcurrentDictionary<long, CollectionProfile>();
         private readonly Dictionary<long, long[]> _collectionMembers = new Dictionary<long, long[]>();
         private readonly Dictionary<long, HashSet<long>> _memberCollections = new Dictionary<long, HashSet<long>>();
-        // Session-only: lets an episode that moves between seasons also refresh its old parents.
         private readonly Dictionary<long, (long Parent, long Series)> _episodeParents = new Dictionary<long, (long, long)>();
+        private readonly Dictionary<long, string> _versionGroups = new Dictionary<long, string>();
         private readonly string _path;
         private readonly string _pendingPath;
         private readonly ILogger _logger;
@@ -62,24 +59,22 @@ namespace EmbyIcons.Caching
             var version = item.DateLastSaved.UtcTicks + ":" + item.DateModified.UtcTicks;
             string? dependency = null;
             if (item is BoxSet)
-                // Members also decide which profile a collection uses, so this applies to parent-only overlays too.
-                dependency = Revision(ItemKey(item.InternalId)) + "g" + ProfileGeneration;
+                dependency = SummaryRules + Revision(ItemKey(item.InternalId)) + "g" + ProfileGeneration;
             else if ((item is Series || item is Season) && OverlayRequirements.VideoChildren(item, settings))
-                dependency = Revision(ItemKey(item.InternalId)).ToString();
+                dependency = SummaryRules + Revision(ItemKey(item.InternalId));
             else if ((item is MusicAlbum || item is MusicArtist) && settings.EnableMusicAlbumAggregation && OverlayRequirements.MusicChildren(item, settings))
-                dependency = Revision(ItemKey(item.InternalId)).ToString();
-            else if (item is Movie && OverlayRequirements.MoviePaths(settings))
-                dependency = MovieDependency(item);
+                dependency = SummaryRules + Revision(ItemKey(item.InternalId));
+            else if (((item is Movie && OverlayRequirements.MovieVersions(settings)) ||
+                      (item is Episode && OverlayRequirements.EpisodeVersions(settings))) &&
+                     !string.IsNullOrEmpty(item.PresentationUniqueKey))
+                dependency = Revision(VersionsKey(item.PresentationUniqueKey)).ToString();
             return dependency == null ? version : version + ":" + Epoch + ":" + dependency;
         }
-
-        internal long GetMovieGroupRevision(string provider, string value) => Revision(MovieKey(provider, value));
 
         internal long CollectionRevision(long collectionId) => Revision(ItemKey(collectionId));
 
         internal long ProfileGeneration => Interlocked.Read(ref _profileGeneration);
 
-        // Supplied by the image key service: a stamp of what a collection's profile-unknown key covers.
         internal Func<BaseItem, string>? CollectionStampProvider { get; set; }
 
         internal bool TryGetCollectionStamp(long collectionId, out string? stamp)
@@ -88,8 +83,6 @@ namespace EmbyIcons.Caching
             return stamp != null;
         }
 
-        // The image key may use the last known profile even after members changed; rendering
-        // re-resolves it and a different result changes the key once.
         internal bool TryGetCollectionProfile(long collectionId, bool requireCurrent, out Guid profileId)
         {
             profileId = Guid.Empty;
@@ -99,8 +92,6 @@ namespace EmbyIcons.Caching
             return true;
         }
 
-        // The first resolution also records the stamp, because the collection was drawn (or is about to be)
-        // under its profile-unknown key. Later resolutions keep that stamp, which no longer matches.
         internal void SetCollectionProfile(long collectionId, Guid profileId, long revision, BaseItem? collection = null)
         {
             if (collectionId <= 0) return;
@@ -116,8 +107,6 @@ namespace EmbyIcons.Caching
             }
         }
 
-        // Library mappings or profiles changed: every collection must re-resolve its profile.
-        // Keys keep the last known profile but include the generation, so each collection redraws once.
         internal void InvalidateCollectionProfiles()
         {
             lock (_gate)
@@ -127,7 +116,6 @@ namespace EmbyIcons.Caching
             }
         }
 
-        // Called while a collection is aggregated, so later removals can refresh it.
         internal void RecordCollectionMembers(long collectionId, IEnumerable<long> memberIds)
         {
             if (collectionId <= 0) return;
@@ -146,7 +134,11 @@ namespace EmbyIcons.Caching
             lock (_gate)
             {
                 foreach (var item in items)
-                    if (item is Episode) RememberEpisode(item);
+                    if (item is Episode)
+                    {
+                        RememberEpisode(item);
+                        RememberVersions(item);
+                    }
             }
         }
 
@@ -186,9 +178,6 @@ namespace EmbyIcons.Caching
                     case Series _:
                         Parent(item.InternalId);
                         break;
-                    case Movie _:
-                        foreach (var key in MovieKeys(item)) affected.Add(key);
-                        break;
                     case Audio audio:
                         Parent(item.ParentId);
                         Parent(Read(() => item.AlbumId));
@@ -212,6 +201,14 @@ namespace EmbyIcons.Caching
                         break;
                 }
 
+                if (item is Movie || item is Episode)
+                {
+                    if (!string.IsNullOrEmpty(item.PresentationUniqueKey)) affected.Add(VersionsKey(item.PresentationUniqueKey));
+                    if (_versionGroups.TryGetValue(item.InternalId, out var oldGroup)) affected.Add(VersionsKey(oldGroup));
+                    if (removed) _versionGroups.Remove(item.InternalId);
+                    else RememberVersions(item);
+                }
+
                 if (item is Movie || item is Series)
                 {
                     foreach (var id in LinkedIds(Read(() => item.Collections))) Parent(id);
@@ -221,7 +218,6 @@ namespace EmbyIcons.Caching
                 if (affected.Count == 0) return;
                 if (_revisions.Count + affected.Count > MaxRevisions)
                 {
-                    // Revisions cannot be dropped individually without risking reuse of an old key.
                     _revisions.Clear();
                     Volatile.Write(ref _epoch, NewEpoch());
                 }
@@ -231,8 +227,6 @@ namespace EmbyIcons.Caching
             }
         }
 
-        // Linked items (collections, artists, album) can load from the database on first access.
-        // Losing one link only means that parent is not refreshed by this event.
         private T? Read<T>(Func<T> read)
         {
             try { return read(); }
@@ -245,33 +239,12 @@ namespace EmbyIcons.Caching
 
         private long Revision(string key) => _revisions.TryGetValue(key, out var revision) ? revision : 0;
 
-        private string MovieDependency(BaseItem item)
-        {
-            var keys = MovieKeys(item);
-            return keys.Count == 0 ? "0" : string.Join(".", keys.Select(Revision));
-        }
-
-        private static List<string> MovieKeys(BaseItem item)
-        {
-            var keys = new List<string>(2);
-            if (item.ProviderIds == null) return keys;
-            foreach (var pair in item.ProviderIds)
-            {
-                if (string.IsNullOrEmpty(pair.Value)) continue;
-                if (pair.Key.Equals(StringConstants.ImdbProvider, StringComparison.OrdinalIgnoreCase) ||
-                    pair.Key.Equals(StringConstants.TmdbProvider, StringComparison.OrdinalIgnoreCase))
-                    keys.Add(MovieKey(pair.Key, pair.Value));
-            }
-            keys.Sort(StringComparer.Ordinal);
-            return keys;
-        }
-
         private static IEnumerable<long> LinkedIds(LinkedItemInfo[]? items) =>
             items == null ? Enumerable.Empty<long>() : items.Where(i => i != null && i.Id > 0).Select(i => i.Id);
 
         private static string ItemKey(long id) => "i" + id;
 
-        private static string MovieKey(string provider, string value) => "m" + provider.ToLowerInvariant() + ":" + value.ToLowerInvariant();
+        private static string VersionsKey(string presentationKey) => "v" + presentationKey;
 
         private static string NewEpoch() => Guid.NewGuid().ToString("N");
 
@@ -280,6 +253,13 @@ namespace EmbyIcons.Caching
             if (item.InternalId <= 0) return;
             if (_episodeParents.Count >= MaxEpisodeParents && !_episodeParents.ContainsKey(item.InternalId)) _episodeParents.Clear();
             _episodeParents[item.InternalId] = (item.ParentId, item.SeriesId);
+        }
+
+        private void RememberVersions(BaseItem item)
+        {
+            if (item.InternalId <= 0 || string.IsNullOrEmpty(item.PresentationUniqueKey)) return;
+            if (_versionGroups.Count >= MaxEpisodeParents && !_versionGroups.ContainsKey(item.InternalId)) _versionGroups.Clear();
+            _versionGroups[item.InternalId] = item.PresentationUniqueKey;
         }
 
         private void SetMembers(long collectionId, long[] members)
@@ -308,7 +288,6 @@ namespace EmbyIcons.Caching
         {
             if (_dirty || Volatile.Read(ref _disposed) != 0) return;
             _dirty = true;
-            // If the server stops before the next save, the next start cannot trust saved revisions.
             try
             {
                 Directory.CreateDirectory(Path.GetDirectoryName(_path)!);
@@ -359,14 +338,11 @@ namespace EmbyIcons.Caching
 
             if (!restored)
             {
-                // A new epoch must be on disk before any image key uses it. Otherwise a session without
-                // library changes never saves it, and every restart would redraw TV shows and collections.
                 lock (_gate) _dirty = true;
                 Save();
             }
         }
 
-        // Writes pending changes now, for example when the server shuts down.
         internal void Flush()
         {
             if (Volatile.Read(ref _disposed) == 0) Save();
@@ -374,7 +350,6 @@ namespace EmbyIcons.Caching
 
         private void Save()
         {
-            // The timer and Dispose can both save; only one may write the file at a time.
             lock (_saveGate) SaveCore();
         }
 
@@ -407,7 +382,6 @@ namespace EmbyIcons.Caching
 
                 lock (_gate)
                 {
-                    // A change that arrived while writing keeps the pending marker for the next save.
                     if (!_dirty && File.Exists(_pendingPath)) File.Delete(_pendingPath);
                 }
             }

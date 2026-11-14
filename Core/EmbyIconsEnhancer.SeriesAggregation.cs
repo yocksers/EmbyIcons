@@ -251,6 +251,10 @@ namespace EmbyIcons
                     _logger.Debug($"[EmbyIcons] No valid cache found. Aggregating data for '{parent.Name}' ({parent.Id}). LiteMode: {useLiteMode}.");
 
                 var itemList = preBuiltItemList ?? _libraryManager.GetItemList(query!).ToList();
+                if (useLiteMode && (parent is Series || parent is Season) && itemList.Count == 1 && itemList[0] is Episode)
+                {
+                    itemList = VersionHelper.GetVersions(_libraryManager, itemList[0], _logger);
+                }
                 if (parent is Series || parent is Season) Plugin.Instance?.ImageState.RecordEpisodeParents(itemList);
 
                 if (parent is Series && profileOptions.ExcludeSpecialsFromSeriesAggregation)
@@ -269,7 +273,7 @@ namespace EmbyIcons
                 if (SummaryDiskStore<SeriesSummaryData>.IsEnabled)
                 {
                     storeSignature = SummaryStoreKeys.GetSignature(profileOptions, globalOptions, GetKnownResolutionKeys(globalOptions));
-                    storeFingerprint = SummaryStoreKeys.GetFingerprint(parent, itemList);
+                    storeFingerprint = SummaryStoreKeys.GetFingerprint(parent, itemList, dataVersion);
                     if (_seriesSummaryStore.TryGet(parent.Id, storeSignature, storeFingerprint, out var stored) && stored != null)
                     {
                         if (Helpers.PluginHelper.IsDebugLoggingEnabled)
@@ -289,8 +293,8 @@ namespace EmbyIcons
                 bool checkResolution = profileOptions.ResolutionIconAlignment != IconAlignment.Disabled;
                 bool checkVideoFormat = profileOptions.VideoFormatIconAlignment != IconAlignment.Disabled;
 
-                var firstItem = itemList[0];
-                var firstStreams = firstItem.GetMediaStreams() ?? new List<MediaStream>();
+                var units = VersionHelper.GroupVersions(itemList);
+                var firstStreams = VersionHelper.CombinedStreams(units[0]);
                 var firstVideoStream = MediaStreamHelper.GetPrimaryVideoStream(firstStreams);
 
                 var commonAudioLangs = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -365,7 +369,7 @@ namespace EmbyIcons
                 bool videoFormatSettled = true;
                 if (checkVideoFormat)
                 {
-                    var firstVideoFormat = MediaStreamHelper.GetVideoFormatIconName(firstItem, firstStreams);
+                    var firstVideoFormat = MediaStreamHelper.GetVideoFormatIconName(firstStreams);
                     if (firstVideoFormat != null)
                     {
                         seenVideoFormats.Add(firstVideoFormat);
@@ -373,7 +377,7 @@ namespace EmbyIcons
                     }
                 }
 
-                for (int i = 1; i < itemList.Count; i++)
+                for (int i = 1; i < units.Count; i++)
                 {
                     bool allCommonExhausted =
                         (!checkAudioLangs || commonAudioLangs.Count == 0) &&
@@ -388,17 +392,16 @@ namespace EmbyIcons
                     if (allCommonExhausted)
                     {
                         if (Helpers.PluginHelper.IsDebugLoggingEnabled)
-                            _logger.Debug($"[EmbyIcons] Early exit from aggregation for '{parent.Name}' after {i} of {itemList.Count} items; no remaining properties can change.");
+                            _logger.Debug($"[EmbyIcons] Early exit from aggregation for '{parent.Name}' after {i} of {units.Count} items; no remaining properties can change.");
                         break;
                     }
 
-                    var item = itemList[i];
-                    var streams = item.GetMediaStreams() ?? new List<MediaStream>();
+                    var streams = VersionHelper.CombinedStreams(units[i]);
                     var videoStream = MediaStreamHelper.GetPrimaryVideoStream(streams);
 
                     if (!videoFormatSettled)
                     {
-                        var currentVideoFormat = MediaStreamHelper.GetVideoFormatIconName(item, streams);
+                        var currentVideoFormat = MediaStreamHelper.GetVideoFormatIconName(streams);
                         if (currentVideoFormat == null)
                         {
                             seenVideoFormats.Clear();

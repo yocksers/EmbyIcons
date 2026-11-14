@@ -7,8 +7,6 @@ define([
     'emby-button',
     'emby-checkbox',
     'emby-select',
-    // Absolute server URLs: a relative name would load from the web app's own site, which fails when
-    // the app is not served by this server (for example app.emby.media). Other modules must use the same IDs.
     ApiClient.serverAddress() + '/web/configurationpage?name=EmbyIconsConfigurationUtils',
     ApiClient.serverAddress() + '/web/configurationpage?name=EmbyIconsConfigurationDom',
     ApiClient.serverAddress() + '/web/configurationpage?name=EmbyIconsConfigurationDomCache',
@@ -117,7 +115,6 @@ define([
                 this.documentClickHandler = null;
             }
             
-            // Clean up icon click handlers
             if (this.iconClickHandlers) {
                 this.iconClickHandlers.forEach(({ element, handler }) => {
                     if (element) {
@@ -127,7 +124,6 @@ define([
                 this.iconClickHandlers = [];
             }
             
-            // Clean up item list close handlers
             if (this.itemListCloseHandlers) {
                 this.itemListCloseHandlers.forEach(({ closeBtn, closeBtnHandler }) => {
                     if (closeBtn) {

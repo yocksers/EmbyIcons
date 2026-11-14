@@ -2,11 +2,6 @@
 
 namespace EmbyIcons.Helpers
 {
-    /// <summary>
-    /// Case-insensitive path trie. Matches only on directory boundaries, so a key of
-    /// "/media/movies" matches "/media/movies/x.mkv" but not "/media/movies-old/x.mkv".
-    /// Both '/' and '\' are treated as separators.
-    /// </summary>
     public class Trie<T>
     {
         private readonly TrieNode _root = new TrieNode();

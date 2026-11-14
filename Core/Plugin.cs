@@ -39,7 +39,6 @@ namespace EmbyIcons
             Helpers.RenderSettingsKey.Invalidate();
             ImageKeys.Configure(GetConfiguredOptions());
             ImageProcessing.ImageProcessingCapabilities.IsSkiaSharpAvailable(_logger);
-            // Built before images are requested, so early image keys already know each item's profile.
             ProfileManager.WarmLibraryPaths();
         }
         private readonly IApplicationHost _appHost;
@@ -555,10 +554,6 @@ namespace EmbyIcons
                 else if (e.Item is Series)
                 {
                     seriesIdToClear = e.Item.Id;
-                }
-                else if (e.Item is Movie)
-                {
-                    enhancer.InvalidateMovieProviderPathCache(e.Item);
                 }
                 else if (e.Item is MediaBrowser.Controller.Entities.Audio.Audio ||
                          e.Item is MediaBrowser.Controller.Entities.Audio.MusicAlbum ||

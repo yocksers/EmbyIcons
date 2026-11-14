@@ -2,14 +2,6 @@ namespace EmbyIcons.Configuration
 {
     internal static class StringConstants
     {
-        public const string DolbyVision = "dolby vision";
-        public const string DolbyVisionCompact = "dolbyvision";
-        public const string DolbyShort = "dolby";
-        public const string DVShort = "dv";
-        public const string HDR10Plus = "hdr10+";
-        public const string HDR10PlusCompact = "hdr10plus";
-        public const string HDR = "hdr";
-
         public const string RottenTomatoesProvider = "rotten";
         public const string RTShort = "rt";
         public const string ImdbProvider = "Imdb";

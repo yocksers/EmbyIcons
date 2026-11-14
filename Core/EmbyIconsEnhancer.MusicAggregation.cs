@@ -162,7 +162,7 @@ namespace EmbyIcons
                 if (SummaryDiskStore<AlbumSummaryData>.IsEnabled)
                 {
                     storeSignature = SummaryStoreKeys.GetSignature(profileOptions, globalOptions, null);
-                    storeFingerprint = SummaryStoreKeys.GetFingerprint(parent, itemList);
+                    storeFingerprint = SummaryStoreKeys.GetFingerprint(parent, itemList, dataVersion);
                     if (_albumSummaryStore.TryGet(parent.Id, storeSignature, storeFingerprint, out var stored) && stored != null)
                     {
                         if (Helpers.PluginHelper.IsDebugLoggingEnabled)
@@ -270,7 +270,6 @@ namespace EmbyIcons
                     }
                 }
 
-                // Filename-based icons from album/artist path and track paths
                 var filenameBasedIconsList = new List<FilenameBasedIconData>();
                 if (profileOptions.FilenameBasedIcons.Any())
                 {

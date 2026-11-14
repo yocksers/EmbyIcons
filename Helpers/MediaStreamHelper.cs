@@ -216,7 +216,7 @@ namespace EmbyIcons.Helpers
             return null;
         }
 
-        public static string? GetVideoFormatIconName(BaseItem item, IReadOnlyList<MediaStream> streams)
+        public static string? GetVideoFormatIconName(IReadOnlyList<MediaStream> streams)
         {
             bool hasDV = false;
             bool hasHDR10Plus = false;
@@ -224,49 +224,17 @@ namespace EmbyIcons.Helpers
 
             foreach (var videoStream in streams.Where(s => s.Type == MediaStreamType.Video))
             {
-                if (videoStream.VideoRange == null) continue;
-                var videoRange = videoStream.VideoRange;
-
-                if (videoRange.Contains(StringConstants.DolbyShort, StringComparison.OrdinalIgnoreCase) ||
-                    videoRange.Contains(StringConstants.DVShort, StringComparison.OrdinalIgnoreCase))
+                switch (videoStream.ExtendedVideoType)
                 {
-                    hasDV = true;
-                }
-                if (videoRange.Contains(StringConstants.HDR10Plus, StringComparison.OrdinalIgnoreCase))
-                {
-                    hasHDR10Plus = true;
-                }
-                if (videoRange.Contains(StringConstants.HDR, StringComparison.OrdinalIgnoreCase))
-                {
-                    hasHDR = true;
-                }
-            }
-
-            if (!hasDV || !hasHDR10Plus)
-            {
-                var filename = System.IO.Path.GetFileName(item.Path ?? string.Empty);
-                var name = item.Name ?? string.Empty;
-                
-                if (!hasDV && (filename.Contains(StringConstants.DolbyVision, StringComparison.OrdinalIgnoreCase) || 
-                              filename.Contains(StringConstants.DolbyVisionCompact, StringComparison.OrdinalIgnoreCase) ||
-                              name.Contains(StringConstants.DolbyVision, StringComparison.OrdinalIgnoreCase) ||
-                              name.Contains(StringConstants.DolbyVisionCompact, StringComparison.OrdinalIgnoreCase)))
-                {
-                    hasDV = true;
-                }
-
-                if (!hasHDR10Plus && (filename.Contains(StringConstants.HDR10Plus, StringComparison.OrdinalIgnoreCase) || 
-                                     filename.Contains(StringConstants.HDR10PlusCompact, StringComparison.OrdinalIgnoreCase) ||
-                                     name.Contains(StringConstants.HDR10Plus, StringComparison.OrdinalIgnoreCase) ||
-                                     name.Contains(StringConstants.HDR10PlusCompact, StringComparison.OrdinalIgnoreCase)))
-                {
-                    hasHDR10Plus = true;
-                    hasHDR = true;
-                }
-                else if (!hasHDR && (filename.Contains(StringConstants.HDR, StringComparison.OrdinalIgnoreCase) || 
-                                     name.Contains(StringConstants.HDR, StringComparison.OrdinalIgnoreCase)))
-                {
-                    hasHDR = true;
+                    case ExtendedVideoTypes.DolbyVision:
+                        hasDV = true;
+                        break;
+                    case ExtendedVideoTypes.Hdr10Plus:
+                        hasHDR10Plus = true;
+                        break;
+                    case ExtendedVideoTypes.Hdr10:
+                        hasHDR = true;
+                        break;
                 }
             }
 
@@ -415,13 +383,11 @@ namespace EmbyIcons.Helpers
                     var statusValue = statusProperty.GetValue(series)?.ToString();
                     if (statusValue != null && statusValue.Length > 0)
                     {
-                        // Check if the status indicates the series has ended
                         if (statusValue.IndexOf("Ended", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             statusValue.IndexOf("Canceled", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
                             return "ended";
                         }
-                        // Check if the status indicates the series is continuing/running
                         else if (statusValue.IndexOf("Continuing", StringComparison.OrdinalIgnoreCase) >= 0 ||
                                  statusValue.IndexOf("Running", StringComparison.OrdinalIgnoreCase) >= 0)
                         {
@@ -440,7 +406,6 @@ namespace EmbyIcons.Helpers
                     }
                 }
 
-                // If we have a PremiereDate but no EndDate or status, assume it's running
                 if (series.PremiereDate.HasValue)
                 {
                     return "running";
@@ -448,7 +413,6 @@ namespace EmbyIcons.Helpers
             }
             catch
             {
-                // If we can't determine the status, return null
             }
 
             return null;

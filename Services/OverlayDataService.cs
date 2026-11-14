@@ -20,13 +20,10 @@ using System.Threading.Tasks;
 
 namespace EmbyIcons.Services
 {
-    internal class OverlayDataService : IDisposable
+    internal class OverlayDataService
     {
         private readonly EmbyIconsEnhancer _enhancer;
         private readonly ILibraryManager _libraryManager;
-        private readonly MemoryCache _providerPathCache = new(new MemoryCacheOptions { SizeLimit = Constants.DefaultProviderPathCacheSize });
-        private volatile Timer? _cacheMaintenanceTimer;
-        private readonly object _timerInitLock = new object();
         private static readonly Func<BaseItem, System.Collections.IDictionary?>? _getProviderIds = BuildProviderIdsDelegate();
 
         private static Func<BaseItem, System.Collections.IDictionary?>? BuildProviderIdsDelegate()
@@ -50,116 +47,6 @@ namespace EmbyIcons.Services
         {
             _enhancer = enhancer;
             _libraryManager = libraryManager;
-            EnsureMaintenanceTimerInitialized();
-        }
-
-        private void EnsureMaintenanceTimerInitialized()
-        {
-            if (_cacheMaintenanceTimer == null)
-            {
-                lock (_timerInitLock)
-                {
-                    if (_cacheMaintenanceTimer == null)
-                    {
-                        var maintenanceInterval = TimeSpan.FromHours(Math.Max(Constants.MinMaintenanceIntervalHours, Plugin.Instance?.Configuration.CacheMaintenanceIntervalHours ?? 1));
-                        _cacheMaintenanceTimer = new Timer(_ => CompactProviderCache(), null, maintenanceInterval, maintenanceInterval);
-                    }
-                }
-            }
-        }
-
-        private void CompactProviderCache()
-        {
-            try
-            {
-                _providerPathCache?.Compact(Constants.CacheCompactionPercentage);
-                if (Helpers.PluginHelper.IsDebugLoggingEnabled) 
-                    _enhancer.Logger.Debug("[EmbyIcons] Performed cache compaction for provider path cache.");
-            }
-            catch (Exception ex)
-            {
-                _enhancer.Logger.ErrorException("[EmbyIcons] Error during provider cache compaction.", ex);
-            }
-        }
-
-        private string[] QueryAndCacheMoviePaths(string providerIdKey, string providerIdValue, string cacheKey)
-        {
-            string[] paths;
-            var query = new InternalItemsQuery
-            {
-                IncludeItemTypes = new[] { "Movie" },
-                Recursive = true,
-                AnyProviderIdEquals = new[] { new KeyValuePair<string, string>(providerIdKey, providerIdValue) },
-                Limit = 50
-            };
-            try
-            {
-                paths = _libraryManager.GetItemList(query)
-                    .OfType<Movie>()
-                    .Where(v => !string.IsNullOrEmpty(v.Path))
-                    .Select(v => v.Path!.ToLowerInvariant())
-                    .Distinct()
-                    .Take(50)
-                    .ToArray();
-            }
-            catch (Exception ex)
-            {
-                if (Plugin.Instance?.Configuration.EnableDebugLogging ?? false) _enhancer.Logger.Debug($"[EmbyIcons] Failed to query movie versions for provider id {cacheKey}: {ex.Message}");
-                paths = Array.Empty<string>();
-            }
-
-            var cacheEntryOptions = new MemoryCacheEntryOptions()
-                .SetSize(1)
-                .SetSlidingExpiration(TimeSpan.FromHours(6))
-                .RegisterPostEvictionCallback((key, value, reason, state) =>
-                {
-                    if (Helpers.PluginHelper.IsDebugLoggingEnabled)
-                        _enhancer.Logger.Debug($"[EmbyIcons] Provider path cache entry evicted: {key} Reason: {reason}");
-                });
-
-            _providerPathCache.Set(cacheKey, paths, cacheEntryOptions);
-            return paths;
-        }
-
-        public void InvalidateProviderPathCacheForItem(BaseItem item)
-        {
-            if (item is not Movie movieItem) return;
-            try
-            {
-                foreach (var key in movieItem.ProviderIds.Keys)
-                {
-                    if (key.Equals(StringConstants.ImdbProvider, StringComparison.OrdinalIgnoreCase) ||
-                        key.Equals(StringConstants.TmdbProvider, StringComparison.OrdinalIgnoreCase))
-                    {
-                        if (movieItem.ProviderIds.TryGetValue(key, out var value) && !string.IsNullOrEmpty(value))
-                        {
-                            var cacheKey = $"{key}:{value}";
-                            _providerPathCache.Remove(cacheKey);
-                        }
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                if (Helpers.PluginHelper.IsDebugLoggingEnabled)
-                    _enhancer.Logger.Debug($"[EmbyIcons] Error invalidating provider path cache for '{item.Name}': {ex.Message}");
-            }
-        }
-
-        public void Dispose()
-        {
-            var logger = _enhancer?.Logger;
-
-            try
-            {
-                _providerPathCache?.Dispose();
-            }
-            catch (Exception ex)
-            {
-                logger?.Debug($"[EmbyIcons] Error disposing provider path cache: {ex.Message}");
-            }
-            
-            try { _cacheMaintenanceTimer?.Dispose(); } catch (Exception ex) { logger?.Debug($"[EmbyIcons] Error disposing cache maintenance timer: {ex.Message}"); }
         }
 
         private static string NormalizeTag(string tag)
@@ -717,8 +604,6 @@ namespace EmbyIcons.Services
 
         public OverlayData GetBaseOverlayData(BaseItem item, ProfileSettings profileOptions, PluginOptions globalOptions)
         {
-            EnsureMaintenanceTimerInitialized();
-
             if (item is Series seriesItem)
             {
                 var aggResult = OverlayRequirements.VideoChildren(seriesItem, profileOptions)
@@ -977,43 +862,19 @@ namespace EmbyIcons.Services
                 data.ParentalRatingIconName = MediaStreamHelper.GetParentalRatingIconName(item.OfficialRating);
             }
 
-            if (item is Movie movieItem && OverlayRequirements.MoviePaths(profileOptions))
+            IReadOnlyList<BaseItem> versions = new[] { item };
+            if ((item is Movie && OverlayRequirements.MovieVersions(profileOptions)) ||
+                (item is Episode && OverlayRequirements.EpisodeVersions(profileOptions)))
             {
-                IReadOnlyCollection<string> allPaths = Array.Empty<string>();
-                string? providerIdKey = null;
-                foreach (var key in movieItem.ProviderIds.Keys)
-                {
-                    if (key.Equals(StringConstants.ImdbProvider, StringComparison.OrdinalIgnoreCase) || 
-                        key.Equals(StringConstants.TmdbProvider, StringComparison.OrdinalIgnoreCase))
-                    {
-                        providerIdKey = key;
-                        break;
-                    }
-                }
+                versions = VersionHelper.GetVersions(_libraryManager, item, _enhancer.Logger);
+            }
 
-                if (providerIdKey != null && providerIdKey.Length > 0 && movieItem.ProviderIds.TryGetValue(providerIdKey, out var providerIdValue) && !string.IsNullOrEmpty(providerIdValue))
-                {
-                    var cacheKey = $"{providerIdKey}:{providerIdValue}:{Plugin.Instance?.ImageState.GetMovieGroupRevision(providerIdKey, providerIdValue)}";
-                    if (!_providerPathCache.TryGetValue(cacheKey, out string[]? cachedPaths) || cachedPaths == null)
-                    {
-                        cachedPaths = QueryAndCacheMoviePaths(providerIdKey, providerIdValue, cacheKey);
-                    }
-                    else if (!string.IsNullOrEmpty(movieItem.Path))
-                    {
-                        var currentPathLower = movieItem.Path.ToLowerInvariant();
-                        if (!cachedPaths.Contains(currentPathLower))
-                        {
-                            _providerPathCache.Remove(cacheKey);
-                            cachedPaths = QueryAndCacheMoviePaths(providerIdKey, providerIdValue, cacheKey);
-                        }
-                    }
-
-                    allPaths = cachedPaths ?? Array.Empty<string>();
-                }
-                else
-                {
-                    allPaths = string.IsNullOrEmpty(movieItem.Path) ? Array.Empty<string>() : new[] { movieItem.Path!.ToLowerInvariant() };
-                }
+            if (item is Movie && OverlayRequirements.MoviePaths(profileOptions))
+            {
+                var allPaths = versions
+                    .Where(v => !string.IsNullOrEmpty(v.Path))
+                    .Select(v => v.Path!.ToLowerInvariant())
+                    .Distinct();
 
                 foreach (var path in allPaths)
                 {
@@ -1037,18 +898,21 @@ namespace EmbyIcons.Services
                 }
             }
 
-            if (item is Episode episodeItem && profileOptions.FilenameBasedIcons.Any())
+            if (item is Episode && profileOptions.FilenameBasedIcons.Any())
             {
-                if (!string.IsNullOrEmpty(episodeItem.Path))
+                var episodePaths = versions
+                    .Where(v => !string.IsNullOrEmpty(v.Path))
+                    .Select(v => v.Path!.ToLowerInvariant())
+                    .ToList();
+                if (episodePaths.Count > 0)
                 {
-                    var episodePath = episodeItem.Path.ToLowerInvariant();
                     foreach (var mapping in profileOptions.FilenameBasedIcons)
                     {
                         if (!string.IsNullOrWhiteSpace(mapping.Keyword) &&
                             !string.IsNullOrWhiteSpace(mapping.IconName) &&
                             mapping.ApplyToEpisodes &&
                             mapping.IconAlignment != IconAlignment.Disabled &&
-                            episodePath.Contains(mapping.Keyword.ToLowerInvariant()))
+                            episodePaths.Any(p => p.Contains(mapping.Keyword.ToLowerInvariant())))
                         {
                             data.FilenameBasedIcons.Add(new FilenameBasedIconData
                             {
@@ -1146,7 +1010,7 @@ namespace EmbyIcons.Services
                 }
             }
 
-            var mainItemStreams = item.GetMediaStreams() ?? new List<MediaStream>();
+            var mainItemStreams = VersionHelper.CombinedStreams(versions);
 
             if (!mainItemStreams.Any())
             {
@@ -1197,7 +1061,7 @@ namespace EmbyIcons.Services
 
             if (profileOptions.VideoFormatIconAlignment != IconAlignment.Disabled)
             {
-                data.VideoFormatIconName = MediaStreamHelper.GetVideoFormatIconName(item, mainItemStreams);
+                data.VideoFormatIconName = MediaStreamHelper.GetVideoFormatIconName(mainItemStreams);
             }
 
             if (profileOptions.ResolutionIconAlignment != IconAlignment.Disabled && primaryVideoStream != null)

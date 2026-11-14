@@ -29,8 +29,6 @@ namespace EmbyIcons.Services
         private long _collectionGeneration;
         private readonly ImageCacheState? _state;
 
-        // With saved image state, resolved collection profiles survive restarts. Rendering requires a
-        // result for the collection's current revision; image keys accept the last known profile.
         private bool TryGetCollectionProfile(long id, bool requireCurrent, out Guid profileId)
         {
             if (_state != null) return _state.TryGetCollectionProfile(id, requireCurrent, out profileId);
@@ -61,7 +59,6 @@ namespace EmbyIcons.Services
             _cacheMaintenanceTimer = new Timer(_ => CompactCaches(), null, maintenanceInterval, maintenanceInterval);
         }
 
-        // Cache-only path for image tags. Never build the trie or resolve collection members here.
         public bool TryGetCachedProfile(BaseItem item, out IconProfile? profile)
         {
             profile = null;
@@ -105,7 +102,6 @@ namespace EmbyIcons.Services
 
         public void InvalidateLibraryCache()
         {
-            // Build the replacement before swapping it in, so image keys never see a missing trie.
             _libraryPathTrieSemaphore.Wait();
             try
             {

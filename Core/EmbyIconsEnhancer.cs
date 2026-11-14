@@ -171,11 +171,6 @@ namespace EmbyIcons
             _albumSummaryStore.Remove(itemId);
         }
 
-        public void InvalidateMovieProviderPathCache(BaseItem item)
-        {
-            _overlayDataService.InvalidateProviderPathCacheForItem(item);
-        }
-
         public void ForceSeriesRefresh(Guid seriesId)
         {
             ClearSeriesAggregationCache(seriesId);
@@ -744,9 +739,6 @@ namespace EmbyIcons
         {
             try { _iconCacheManager?.Dispose(); } 
             catch (Exception ex) { _logger?.Debug($"[EmbyIcons] Error disposing icon cache manager: {ex.Message}"); }
-            
-            try { _overlayDataService?.Dispose(); } 
-            catch (Exception ex) { _logger?.Debug($"[EmbyIcons] Error disposing overlay data service: {ex.Message}"); }
             
             try { _templateCache?.Dispose(); } 
             catch (Exception ex) { _logger?.Debug($"[EmbyIcons] Error disposing template cache: {ex.Message}"); }

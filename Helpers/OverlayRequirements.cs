@@ -40,6 +40,26 @@ namespace EmbyIcons.Helpers
         internal static bool MoviePaths(ProfileSettings settings) =>
             settings.FilenameBasedIcons.Any(m => Valid(m) && m.ApplyToMovies);
 
+        internal static bool MovieVersions(ProfileSettings settings) =>
+            MoviePaths(settings) || VersionStreams(settings);
+
+        internal static bool EpisodeVersions(ProfileSettings settings) =>
+            VersionStreams(settings) || settings.FilenameBasedIcons.Any(m => Valid(m) && m.ApplyToEpisodes);
+
+        private static bool VersionStreams(ProfileSettings settings) =>
+            settings.AudioIconAlignment != IconAlignment.Disabled ||
+            settings.SubtitleIconAlignment != IconAlignment.Disabled ||
+            settings.AudioCodecIconAlignment != IconAlignment.Disabled ||
+            settings.VideoCodecIconAlignment != IconAlignment.Disabled ||
+            settings.ChannelIconAlignment != IconAlignment.Disabled ||
+            settings.AspectRatioIconAlignment != IconAlignment.Disabled ||
+            settings.ResolutionIconAlignment != IconAlignment.Disabled ||
+            settings.VideoFormatIconAlignment != IconAlignment.Disabled ||
+            settings.FrameRateIconAlignment != IconAlignment.Disabled ||
+            settings.SampleRateIconAlignment != IconAlignment.Disabled ||
+            settings.AudioBitRateIconAlignment != IconAlignment.Disabled ||
+            settings.BitDepthIconAlignment != IconAlignment.Disabled;
+
         private static bool Valid(FilenameIconMapping mapping) =>
             mapping.IconAlignment != IconAlignment.Disabled &&
             !string.IsNullOrWhiteSpace(mapping.Keyword) && !string.IsNullOrWhiteSpace(mapping.IconName);

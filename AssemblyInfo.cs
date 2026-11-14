@@ -14,7 +14,7 @@ using System.Runtime.InteropServices;
 
 [assembly: Guid("b8d0f5a4-3e96-4c0f-a6e2-9f0c2ecb5c5f")]
 
-[assembly: AssemblyVersion("5.61.1.7")]
-[assembly: AssemblyFileVersion("5.61.1.7")]
+[assembly: AssemblyVersion("5.61.2.0")]
+[assembly: AssemblyFileVersion("5.61.2.0")]
 
 [assembly: System.Runtime.CompilerServices.InternalsVisibleTo("EmbyIcons.Tests")]

@@ -294,6 +294,7 @@ namespace EmbyIcons.Caching
     {
         private static readonly ConditionalWeakTable<ProfileSettings, string> _profileSignatures = new ConditionalWeakTable<ProfileSettings, string>();
         private static readonly string _pluginVersion = typeof(Plugin).Assembly.GetName().Version?.ToString() ?? string.Empty;
+        private const int RulesRevision = 3;
 
         public static string GetSignature(ProfileSettings profileOptions, PluginOptions globalOptions, IEnumerable<string>? resolutionKeys)
         {
@@ -301,6 +302,7 @@ namespace EmbyIcons.Caching
 
             var text = new StringBuilder(profilePart.Length + 256)
                 .Append(_pluginVersion)
+                .Append('|').Append(RulesRevision)
                 .Append('|').Append(globalOptions.IconsFolder ?? string.Empty)
                 .Append('|').Append((int)globalOptions.IconLoadingMode)
                 .Append('|').Append(profilePart)
@@ -317,10 +319,11 @@ namespace EmbyIcons.Caching
             return Hash(text.ToString());
         }
 
-        public static string GetFingerprint(BaseItem parent, IReadOnlyList<BaseItem> children)
+        public static string GetFingerprint(BaseItem parent, IReadOnlyList<BaseItem> children, string dataVersion)
         {
             var text = new StringBuilder(64 + children.Count * 96)
                 .Append(parent.Path ?? string.Empty)
+                .Append('|').Append(dataVersion)
                 .Append('|').Append(children.Count)
                 .Append('|');
 

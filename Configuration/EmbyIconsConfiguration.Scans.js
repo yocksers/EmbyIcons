@@ -173,7 +173,6 @@ define(['loading', 'toast'], function (loading, toast) {
     function renderIconManagerReport(instance, report) {
         const container = instance.dom.iconManagerReportContainer;
         
-        // Clean up previous event handlers to prevent memory leaks
         if (instance.iconClickHandlers) {
             instance.iconClickHandlers.forEach(({ element, handler }) => {
                 element.removeEventListener('click', handler);
@@ -181,7 +180,6 @@ define(['loading', 'toast'], function (loading, toast) {
         }
         instance.iconClickHandlers = [];
         
-        // Clean up item list close handlers
         if (instance.itemListCloseHandlers) {
             instance.itemListCloseHandlers.forEach(({ closeBtn, closeBtnHandler }) => {
                 if (closeBtn) {
@@ -320,7 +318,6 @@ define(['loading', 'toast'], function (loading, toast) {
                 const listElement = iconGrid.nextElementSibling;
                 closeBtn.removeEventListener('click', closeBtnHandler);
                 
-                // Remove from tracked handlers
                 if (instance.itemListCloseHandlers) {
                     const index = instance.itemListCloseHandlers.findIndex(h => h.closeBtn === closeBtn);
                     if (index !== -1) {
@@ -332,7 +329,6 @@ define(['loading', 'toast'], function (loading, toast) {
             };
             closeBtn.addEventListener('click', closeBtnHandler);
             
-            // Track this handler for cleanup
             if (!instance.itemListCloseHandlers) {
                 instance.itemListCloseHandlers = [];
             }

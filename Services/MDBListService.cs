@@ -223,8 +223,6 @@ namespace EmbyIcons.Services
             }
         }
 
-        // Fixed, per-work intervals keep image keys stable across cache eviction and restarts.
-        // A list request computes this token without loading ratings or starting HTTP work.
         internal static long GetImageVersion(BaseItem item)
         {
             var id = GetTmdbId(item);

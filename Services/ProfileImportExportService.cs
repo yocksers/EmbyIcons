@@ -216,8 +216,6 @@ namespace EmbyIcons.Services
             return settings;
         }
 
-        // Explicit JSON nulls overwrite property initializers; restore the defaults so
-        // rendering code can rely on non-null strings and collections.
         private static void ReplaceNullsWithDefaults(object target)
         {
             var type = target.GetType();

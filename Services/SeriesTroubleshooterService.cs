@@ -206,7 +206,7 @@ namespace EmbyIcons.Services
             if (runAllChecks || requestedChecks.Contains(CheckNames.VideoFormat))
                 report.Checks.Add(CheckProperty(baseItems, "Video Format (HDR)", ep => {
                     var s = streamCache.TryGetValue(ep.InternalId, out var ms) ? ms : new List<MediaStream>();
-                    var formatName = MediaStreamHelper.GetVideoFormatIconName(ep, s);
+                    var formatName = MediaStreamHelper.GetVideoFormatIconName(s);
                     return formatName != null ? new List<string> { formatName } : new List<string>();
                 }));
 

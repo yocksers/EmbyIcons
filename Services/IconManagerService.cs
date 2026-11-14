@@ -192,7 +192,7 @@ namespace EmbyIcons.Services
                             isLikelyImage = fps.HasValue && fps.Value > 1000;
                         }
 
-                        var format = MediaStreamHelper.GetVideoFormatIconName(item, streams);
+                        var format = MediaStreamHelper.GetVideoFormatIconName(streams);
                         if (format != null)
                         {
                             localReport.VideoFormats.Add(format);
@@ -406,7 +406,7 @@ namespace EmbyIcons.Services
                     if (vc != null) videoCodecCounts.AddOrUpdate(vc, 1, (k, v) => v + 1);
                 }
 
-                var format = MediaStreamHelper.GetVideoFormatIconName(item, streams);
+                var format = MediaStreamHelper.GetVideoFormatIconName(streams);
                 if (format != null) videoFormatCounts.AddOrUpdate(format, 1, (k, v) => v + 1);
 
                 if (!isLikelyImage)
